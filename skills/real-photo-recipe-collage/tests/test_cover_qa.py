@@ -25,6 +25,7 @@ class CoverQATests(unittest.TestCase):
         data = cover_qa.review_template(
             cover_qa.sha256(self.out), cover_qa.sha256(self.source))
         data["checks"] = {key: True for key in cover_qa.VISUAL_CHECKS}
+        data["observations"] = {key: "synthetic fixture only" for key in cover_qa.VISUAL_CHECKS}
         path = self.root / "review.json"
         path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         return path
@@ -68,7 +69,8 @@ class CoverQATests(unittest.TestCase):
         self.assertEqual(qa["status"], "review_required")
         reviewed = cover_qa.inspect(self.out, self.source, maskfile,
                                     self.checked_review())
-        self.assertEqual(reviewed["status"], "pass_manual_checked")
+        self.assertEqual(reviewed["status"], "review_required")
+        self.assertIn("COLOR_CORRECTION_EVIDENCE_MISSING", reviewed["warnings"])
         self.assertGreaterEqual(reviewed["subject_margins"]["left"], 0.03)
 
     def test_review_is_bound_to_actual_final_image_sha(self):

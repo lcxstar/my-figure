@@ -11,11 +11,11 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 import cv2
 import math
 
-VERSION = "2.8.0-strict-final-ratio-verified"
-LIMITS = {"brightness":(.90,1.10),"contrast":(.90,1.10),
-          "saturation":(.88,1.12),"sharpness":(.88,1.12)}
-DEFAULT_COLORS = {"brightness":1.035,"contrast":1.035,
-                  "saturation":1.045,"sharpness":1.035}
+VERSION = "4.0-original-cover-color"
+LIMITS = {"brightness":(.90,1.15),"contrast":(.90,1.15),
+          "saturation":(.88,1.25),"sharpness":(.88,1.15),"shadow_lift":(0,.15)}
+DEFAULT_COLORS = {"brightness":1.08,"contrast":1.08,
+                  "saturation":1.18,"sharpness":1.10,"shadow_lift":.075}
 DEFAULT_BACKGROUND = {"mode":"linen_botanical","base_color":"#D8D4D0",
                       "texture_strength":1.0,"pattern_opacity":0.34}
 
@@ -248,6 +248,40 @@ def make_background(size,settings,parent):
         return bg,{"mode":"image","source":str(image_path),"sha256":digest(image_path)}
     raise ValueError("background.mode 仅支持 linen_botanical、image、solid")
 
+def grade_original(original, mask, color, white_balance="auto"):
+    """Non-generative, original-resolution correction before crop; mask limits measurement."""
+    arr=np.asarray(original,dtype=np.float32)
+    inside=np.asarray(mask)>=240
+    dist=cv2.distanceTransform(inside.astype(np.uint8),cv2.DIST_L2,5)
+    peak=float(dist.max())
+    hsv=cv2.cvtColor(np.asarray(original),cv2.COLOR_RGB2HSV)
+    rim=(dist>max(2,peak*.025)) & (dist<peak*.22) & (hsv[:,:,1]<65) & (hsv[:,:,2]>175)
+    gains=np.ones(3,dtype=np.float32)
+    count=int(rim.sum())
+    if white_balance not in ("auto","none"):
+        raise ValueError("white_balance must be auto or none")
+    if white_balance=="auto" and count>=max(100,int(inside.sum()*.005)):
+        neutral=np.median(arr[rim],axis=0)
+        gains=np.clip(neutral.mean()/np.maximum(neutral,1),.88,1.12)
+        wb_status="rim_neutral_sample"
+    else:
+        wb_status="disabled" if white_balance=="none" else "no_reliable_neutral_sample"
+    a=np.clip(arr*gains,0,255)/255.
+    # Lift shadows smoothly, with no change to pure white.
+    a=np.clip(a+float(color["shadow_lift"])*4*a*(1-a)**2,0,1)
+    graded=Image.fromarray(np.uint8(np.round(a*255)),"RGB")
+    # Keep contrast pivot on the dish rather than the old kitchen background.
+    a=np.asarray(graded,dtype=np.float32)
+    a=np.clip(a*float(color["brightness"]),0,255)
+    pivot=float(a[inside].mean()) if inside.any() else 127.5
+    a=np.clip(pivot+(a-pivot)*float(color["contrast"]),0,255)
+    graded=Image.fromarray(np.uint8(np.round(a)),"RGB")
+    graded=ImageEnhance.Color(graded).enhance(float(color["saturation"]))
+    graded=ImageEnhance.Sharpness(graded).enhance(float(color["sharpness"]))
+    return graded,{"white_balance_method":wb_status,"neutral_sample_pixels":count,
+                   "white_balance_rgb_gains":[round(float(v),5) for v in gains]}
+
+
 def render(config):
     config=Path(config).resolve()
     data=json.loads(config.read_text(encoding="utf-8"))
@@ -279,12 +313,8 @@ def render(config):
     for k,v in color.items():
         lo,hi=LIMITS[k]
         if not lo<=float(v)<=hi: raise ValueError(f"{k} 超出保真范围")
-    fg=original.crop(bbox)
-    for k,enh in (("brightness",ImageEnhance.Brightness),
-                  ("contrast",ImageEnhance.Contrast),
-                  ("saturation",ImageEnhance.Color),
-                  ("sharpness",ImageEnhance.Sharpness)):
-        fg=enh(fg).enhance(float(color[k]))
+    graded,wb_meta=grade_original(original,mask,color,data.get("white_balance","auto"))
+    fg=graded.crop(bbox)
     fg=fg.convert("RGBA")
     fg.putalpha(mask.crop(bbox))
     fg=fg.resize(size,Image.Resampling.LANCZOS)
@@ -298,7 +328,7 @@ def render(config):
         shadow_stamp=Image.new("RGBA",size,(51,49,46,0))
         alpha=fg.getchannel("A").point(lambda p:round(p*shadow_strength))
         shadow_stamp.putalpha(alpha)
-        shadow.paste(shadow_stamp,(x,min(ch-size[1],y+max(1,round(ch*.006)))))
+        shadow.paste(shadow_stamp,(min(cw-size[0],x+round(cw*.004)),min(ch-size[1],y+max(1,round(ch*.012)))))
         shadow=shadow.filter(ImageFilter.GaussianBlur(max(2,round(cw*.013))))
         output=Image.alpha_composite(output.convert("RGBA"),shadow).convert("RGB")
     output.paste(fg,(x,y),fg.getchannel("A"))
@@ -325,6 +355,14 @@ def render(config):
         raise RuntimeError("主体触边或左右安全边距小于 3%，已拒绝交付")
     center_px=[x+size[0]/2,y+size[1]/2]
     center_target_px=[cw*center[0],ch*center[1]]
+    grade_path=out.with_name(out.stem+"_graded_source.png")
+    source_mask_path=out.with_name(out.stem+"_source_mask.png")
+    final_mask_path=out.with_name(out.stem+"_final_mask.png")
+    graded.save(grade_path)
+    mask.save(source_mask_path)
+    final_mask=Image.new("L",(cw,ch),0)
+    final_mask.paste(fg.getchannel("A"),(x,y))
+    final_mask.save(final_mask_path)
     qa={"version":VERSION,"status":"review_required",
         "source":str(origin),"source_sha256":sha,
         "source_size":list(original.size),"only_original_subject_pixels":True,
@@ -338,6 +376,11 @@ def render(config):
         "subject_bbox_margin_fraction":margin_fraction,
         "subject_geometry_check":"bbox margin only; not proof of intact 360-degree rim",
         "background":bg_meta,"color":color,
+        "grade_stage":"original_before_crop","white_balance":wb_meta,
+        "image_sha256":digest(out),
+        "graded_source":{"file":grade_path.name,"sha256":digest(grade_path)},
+        "source_mask":{"file":source_mask_path.name,"sha256":digest(source_mask_path)},
+        "final_mask":{"file":final_mask_path.name,"sha256":digest(final_mask_path)},
         "center_px":center_px,"center_target_px":center_target_px,
         "center_error_px":[center_px[0]-center_target_px[0],center_px[1]-center_target_px[1]],
         "contact_shadow":shadow_strength,
