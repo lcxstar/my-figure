@@ -60,24 +60,6 @@ python recipe_collage.py --config my_dish/config.json --output my_dish/六联图
 ## 分享注意
 
 公开版本不包含用户私人菜谱原片、厨房照片、个人文件路径、生成结果或字体文件。照片仍归照片所有者。仓库原有 MIT License 适用。本 Skill 存在于公开仓库 lcxstar/my-figure 的独立目录，可单独复制为新仓库。
-## v2.6 制作封面图：盘/碗优先定位、移除手与背景
-
-封面处理独立于六联图：六联图 recipe_collage.py 不变。
-
-1. 把原始照片路径写入 `examples/cover.config.template.json` 的本地副本，默认 `mask.mode=auto_plate`。程序先识别白盘/白碗的**实际外沿**，拟合椭圆中心，手和食物重心都不参与定位。不能对新照片套用旧照片的固定椭圆坐标。
-2. 如果检测不到可信的完整碗盘，程序明确失败；此时使用原片同尺寸的 `mask.mode=alpha_file` 手工确认蒙版，不生成食物或补全缺失盘沿。
-3. 先分离盘碗主体和手，再将经确认的盘碗外框中心对准最终 3:4 画布中心（默认宽 86%），只替换背景为浅灰布纹+极淡植物花纹；支持真实桌布照片。
-4. 调色最后进行，默认亮度 1.035、对比 1.035、饱和度 1.045、锐度 1.035。
-5. 输出 `封面图.png`、`封面图_QA.json` 和 `封面图_QA_rim_preview.png`。QA 预览展示**原片中的真实检测外沿和中心**，必须目视确认没有切盘沿、露手、错误居中；机器值通过不代表视觉验收。
-
-运行：
-```bash
-python -m pip install -r requirements.txt
-python cover_photo.py --config examples/cover.config.template.json
-```
-
-涉及个人照片的原图、蒙版和生成结果只留本地，不上传公开仓库。
-
 ## v2.8 写菜谱（默认精简）
 
 输入菜名、食材和实际操作（可加照片），说“写菜谱”或“按照菜谱 Skill 写步骤”，即使用统一文案格式：
@@ -95,6 +77,17 @@ python cover_photo.py --config examples/cover.config.template.json
 默认5–7步、每步约20–45字，尽量每步一句，语言稍口语化；完整保留真实顺序、关键火候、时间和食材比例，不推测未明确的调味料和用量。每一步不加四字小标题，**不输出技巧、心得、总结、制作感受及任何额外段落**。真实工序需要更多或更少步骤时不强行凑数；图片六联图与菜谱文字的步骤数量不必完全相同，除非用户要求一一对应。详细触发、修订和证据规范见 [references/recipe-writing.md](references/recipe-writing.md)。此子功能是写作指令，无须安装新 Python 依赖，不影响已有两个图像功能。
 
 
-## v4.0 封面（覆盖历史封面默认值）
+## V4.0 制作封面图
 
-默认非 AI 原片模式。强制原片调色证据、真实蒙版和最终视觉验收；详见 [v4.0 封面规范](references/cover-color-qa-v4.0.md)。旧版封面命令只生成候选，不可直接发布。六联图流程不变。
+默认使用原始照片像素，不使用生成式 AI；先在原尺寸进行调色，再按真实主体蒙版等比例合成。默认 1200×1600 PNG、主体目标宽度 92%、左右安全边距 3%–6%、无文字。优先真实浅灰米色植物纹桌布，程序布纹仅作为候选。
+
+复制 `examples/cover.config.template.json` 为本地配置并填写原图、蒙版、背景和输出路径。执行：
+
+```bash
+python cover_photo.py --config config.json
+python cover_qa.py --image cover.png --source original.jpg --subject-mask cover_final_mask.png --grade-report cover_QA.json --init-review
+# 实际目视检查后填写 review 文件，再执行：
+python cover_qa.py --image cover.png --source original.jpg --subject-mask cover_final_mask.png --grade-report cover_QA.json --review cover_review_template.json --strict
+```
+
+完整规则见 [V4.0 封面规范](references/cover-color-qa-v4.0.md)。只交付通过验收的终稿；六联图及菜谱文字流程不变。个人素材、蒙版及结果留在本地。

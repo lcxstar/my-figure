@@ -387,7 +387,7 @@ def render(config):
         "scene_grounding_verified":False,
         "lighting_color_consistency_verified":False,
         "scene_compositing_limit":"2D silhouette shadow cannot create real tabletop contact for a handheld plate.",
-        "note":"本脚本仅为原片二维抠图。手托盘转为落桌场景时，必须额外目视检查浮空感、色温差和投影；无法可信落桌时使用 hybrid_natural_cover 图像编辑。"}
+        "note":"本脚本仅为原片二维抠图。手托盘转为落桌场景时，必须额外目视检查浮空感、色温差和投影；无法可信落桌时不交付；仅在用户明确许可本次使用 AI 时可尝试 hybrid_natural_cover，仍须符合 V4.0 证据和验收要求。"}
     # Diagnostic overlay is generated from the unmodified original and excluded from final cover.
     preview=original.copy()
     d=ImageDraw.Draw(preview)
