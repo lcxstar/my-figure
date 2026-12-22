@@ -1,4 +1,4 @@
-name: Export lightweight segmentation dependencies
+name: Export licensed fabric photo textures
 on:
   push:
     branches: [cover-segmentation-dependency-test]
@@ -8,28 +8,14 @@ jobs:
   export:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: ChaoningZhang/MobileSAM
-          ref: f706ad9c4eb7f219c00d9050e46328518ffb65d2
-          path: upstream
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Bundle pinned public model only
+      - name: Fetch CC0 photography-derived cloth maps
         run: |
-          mkdir -p bundle/wheels
-          cp -r upstream/mobile_sam bundle/
-          cp upstream/LICENSE bundle/MobileSAM_LICENSE
-          cp upstream/weights/mobile_sam.pt bundle/
-          test "$(stat -c%s bundle/mobile_sam.pt)" -gt 40000000
-          python -m pip download --only-binary=:all: --no-deps timm==0.6.13 -d bundle/wheels
-          git -C upstream rev-parse HEAD > bundle/SOURCE_COMMIT.txt
-          (cd bundle && sha256sum mobile_sam.pt wheels/* > SHA256SUMS.txt)
+          mkdir -p assets
+          curl --fail --location --retry 2 --max-time 120 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/terlenka/terlenka_diff_4k.jpg' -o assets/terlenka_diff_4k.jpg
+          printf '%s\n' 'Asset: Terlenka; Photography: colormass; Processing: Rico Cilliers; CC0' 'https://polyhaven.com/a/terlenka' 'https://polyhaven.com/license' > assets/SOURCE.txt
+          (cd assets && sha256sum terlenka_diff_4k.jpg > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: mobilesam-offline-dependencies
-          path: bundle/
+          name: cc0-fabric-terlenka
+          path: assets/
           retention-days: 7
-          compression-level: 0
