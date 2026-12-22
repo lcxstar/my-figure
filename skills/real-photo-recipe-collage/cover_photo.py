@@ -363,10 +363,10 @@ def add_layered_shadow(background, alpha, xy, strength, offset_fraction=(.012,.0
     # Narrow contact estimate under the bottom of the visible dish.
     contact=Image.new("L",(w,h),0)
     bottom=y+fh
-    half_w=fw*.36
+    half_w=fw*.20
     cx=x+fw*.5
-    ImageDraw.Draw(contact).ellipse((round(cx-half_w),round(bottom-fh*.055),
-                                     round(cx+half_w),round(bottom+fh*.012)),fill=255)
+    ImageDraw.Draw(contact).ellipse((round(cx-half_w),round(bottom-fh*.07),
+                                     round(cx+half_w),round(bottom+fh*.008)),fill=255)
     contact=contact.filter(ImageFilter.GaussianBlur(max(1,round(w*.004))))
     contact=contact.point(lambda p:round(p*strength*.85))
     out=background.convert("RGBA")
