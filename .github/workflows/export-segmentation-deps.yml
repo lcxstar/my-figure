@@ -1,0 +1,35 @@
+name: Export lightweight segmentation dependencies
+on:
+  push:
+    branches: [cover-segmentation-dependency-test]
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ChaoningZhang/MobileSAM
+          ref: f706ad9c4eb7f219c00d9050e46328518ffb65d2
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Bundle pinned public model only
+        run: |
+          mkdir -p bundle/wheels
+          cp -r upstream/mobile_sam bundle/
+          cp upstream/LICENSE bundle/MobileSAM_LICENSE
+          cp upstream/weights/mobile_sam.pt bundle/
+          test "$(stat -c%s bundle/mobile_sam.pt)" -gt 40000000
+          python -m pip download --only-binary=:all: --no-deps timm==0.6.13 -d bundle/wheels
+          git -C upstream rev-parse HEAD > bundle/SOURCE_COMMIT.txt
+          (cd bundle && sha256sum mobile_sam.pt wheels/* > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobilesam-offline-dependencies
+          path: bundle/
+          retention-days: 7
+          compression-level: 0
