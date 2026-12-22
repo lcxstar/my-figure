@@ -1,0 +1,26 @@
+name: Export pinned source for Drive backup
+on:
+  push:
+    branches: [drive-backup-v5]
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2a0808a8b125459198e7e292497f669bdd70c546
+      - name: Prepare exact source snapshot
+        run: |
+          git archive --format=zip --prefix=my-figure/ -o my-figure-v5-2a0808a.zip HEAD
+          sha256sum my-figure-v5-2a0808a.zip > SHA256SUMS.txt
+          git rev-parse HEAD > SOURCE_COMMIT.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: my-figure-v5-2a0808a-source
+          path: |
+            my-figure-v5-2a0808a.zip
+            SHA256SUMS.txt
+            SOURCE_COMMIT.txt
+          retention-days: 7
