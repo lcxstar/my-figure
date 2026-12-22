@@ -1,0 +1,26 @@
+{
+  "file": "original.jpg",
+  "approved_source_sha256": "REPLACE_WITH_SOURCE_SHA256",
+  "output": "cover.png",
+  "model_dir": "models/mobilesam",
+  "background": {
+    "mode": "image",
+    "file": "backgrounds/photographic_fabric.jpg"
+  },
+  "canvas": [
+    1200,
+    1600
+  ],
+  "subject_width_fraction": 0.92,
+  "subject_center_on_canvas": [
+    0.5,
+    0.5
+  ],
+  "color_mode": "adaptive",
+  "white_balance": "auto",
+  "contact_shadow": 0.19,
+  "shadow_offset_fraction": [
+    0.014,
+    0.024
+  ]
+}

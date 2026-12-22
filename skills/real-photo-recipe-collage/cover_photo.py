@@ -429,7 +429,11 @@ def render(config):
     if len(shadow_offset)!=2 or not all(math.isfinite(v) and abs(v)<=.05 for v in shadow_offset):
         raise ValueError("shadow_offset_fraction must contain two values within +/-0.05")
     if shadow_strength:
-        output=add_layered_shadow(output,fg.getchannel("A"),(x,y),shadow_strength,shadow_offset)
+        if data.get("shadow_style")=="grounded_v6":
+            from cover_v6 import grounded_shadow
+            output=grounded_shadow(output,fg.getchannel("A"),(x,y),shadow_strength,shadow_offset)
+        else:
+            output=add_layered_shadow(output,fg.getchannel("A"),(x,y),shadow_strength,shadow_offset)
     output.paste(fg,(x,y),fg.getchannel("A"))
     out=resolve(config.parent,data.get("output","output/封面图.png"))
     out.parent.mkdir(parents=True,exist_ok=True)
@@ -483,7 +487,7 @@ def render(config):
         "center_px":center_px,"center_target_px":center_target_px,
         "center_error_px":[center_px[0]-center_target_px[0],center_px[1]-center_target_px[1]],
         "contact_shadow":shadow_strength,"shadow_offset_fraction":list(shadow_offset),
-        "shadow_model":"directional_silhouette_plus_estimated_contact",
+        "shadow_model":data.get("shadow_style","directional_silhouette_plus_estimated_contact"),
         "scene_grounding_verified":False,
         "lighting_color_consistency_verified":False,
         "scene_compositing_limit":"2D layered shadow is an approximation, not proof of actual tabletop contact.",
