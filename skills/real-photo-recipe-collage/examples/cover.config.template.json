@@ -21,13 +21,6 @@
     0.5
   ],
   "subject_width_fraction": 0.92,
-  "color": {
-    "brightness": 1.08,
-    "contrast": 1.08,
-    "saturation": 1.18,
-    "sharpness": 1.1,
-    "shadow_lift": 0.075
-  },
   "approved_source_sha256": null,
   "contact_shadow": 0.14,
   "quality_assurance": {
@@ -39,5 +32,10 @@
     "side_margin_preferred_max_fraction": 0.06,
     "grade_report_required": true
   },
-  "white_balance": "auto"
+  "white_balance": "auto",
+  "color_mode": "adaptive",
+  "shadow_offset_fraction": [
+    0.012,
+    0.015
+  ]
 }

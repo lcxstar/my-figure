@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 import cv2
 import math
 
-VERSION = "4.0-original-cover-color"
+VERSION = "5.0-adaptive-original-cover"
 LIMITS = {"brightness":(.90,1.15),"contrast":(.90,1.15),
           "saturation":(.88,1.25),"sharpness":(.88,1.15),"shadow_lift":(0,.15)}
 DEFAULT_COLORS = {"brightness":1.08,"contrast":1.08,
@@ -282,6 +282,101 @@ def grade_original(original, mask, color, white_balance="auto"):
                    "white_balance_rgb_gains":[round(float(v),5) for v in gains]}
 
 
+
+def grade_adaptive(original, mask, white_balance="auto"):
+    """Choose bounded corrections from the original subject, not the kitchen.
+    Luminance tone curves keep highlights; chroma scaling stays in gamut.
+    This is deterministic non-generative correction, not aesthetic recognition.
+    """
+    if white_balance not in ("auto","none"):
+        raise ValueError("white_balance must be auto or none")
+    arr=np.asarray(original,dtype=np.float32)/255.
+    inside=np.asarray(mask)>=240
+    if int(inside.sum())<100:
+        raise ValueError("可靠主体蒙版像素不足")
+    # Use actual neutral rim samples only; no gray-world correction.
+    dist=cv2.distanceTransform(inside.astype(np.uint8),cv2.DIST_L2,5)
+    peak=float(dist.max())
+    hsv=cv2.cvtColor(np.asarray(original),cv2.COLOR_RGB2HSV)
+    rim=(dist>max(2,peak*.025)) & (dist<peak*.22) & (hsv[:,:,1]<65) & (hsv[:,:,2]>175)
+    count=int(rim.sum())
+    gains=np.ones(3,dtype=np.float32)
+    if white_balance=="auto" and count>=max(100,int(inside.sum()*.005)):
+        neutral=np.median(arr[rim],axis=0)
+        gains=np.clip(neutral.mean()/np.maximum(neutral,.001),.94,1.06)
+        wb_status="rim_neutral_sample"
+    else:
+        wb_status="disabled" if white_balance=="none" else "no_reliable_neutral_sample"
+    # Compress any white-balance overflow proportionally instead of clipping channels.
+    a=arr*gains
+    a/=np.maximum(1.,a.max(axis=2,keepdims=True))
+    weights=np.array([.2126,.7152,.0722],dtype=np.float32)
+    lum=a@weights
+    p10,p50,p90=np.quantile(lum[inside],[.1,.5,.9])
+    # Dark photographs get stronger correction. Well-exposed photos can remain unchanged.
+    lift=float(np.clip((.27-p10)*.32,0,.085))
+    mid=float(np.clip((.56-p50)*.42,0,.10))
+    if p90>.88:
+        mid*=float(np.clip((1.-p90)/.12,.15,1.))
+    target=lum+lift*4*lum*(1-lum)**2+mid*4*lum*(1-lum)
+    target=np.clip(target,0,1)
+    # Highlight shoulder: no channel is allowed to cross the previous headroom.
+    ratio=np.minimum(target/np.maximum(lum,1e-6),1./np.maximum(a.max(axis=2),1e-6))
+    ratio=np.where(lum>1e-6,ratio,1.)
+    a*=ratio[:,:,None]
+    hsv_f=cv2.cvtColor(np.ascontiguousarray(a,dtype=np.float32),cv2.COLOR_RGB2HSV)
+    chromatic=inside & (hsv_f[:,:,1]>.12) & (hsv_f[:,:,2]>.15)
+    sat75=float(np.quantile(hsv_f[:,:,1][chromatic],.75)) if chromatic.any() else 0.
+    sat_gain=float(np.clip((.66-sat75)*.25,0,.10)) if chromatic.any() else 0.
+    lum=a@weights
+    chroma=a-lum[:,:,None]
+    desired=1.+sat_gain*(1.-hsv_f[:,:,1])*(1.-lum**2)
+    # Keep every color in gamut without channel clipping or changing luminance.
+    limit_pos=np.where(chroma>1e-6,(1.-lum[:,:,None])/np.maximum(chroma,1e-6),np.inf)
+    limit_neg=np.where(chroma< -1e-6,lum[:,:,None]/np.maximum(-chroma,1e-6),np.inf)
+    limit=np.minimum(limit_pos,limit_neg).min(axis=2)
+    a=lum[:,:,None]+chroma*np.minimum(desired,limit)[:,:,None]
+    graded=Image.fromarray(np.uint8(np.round(np.clip(a,0,1)*255)),"RGB")
+    params={"shadow_lift":round(lift,5),"midtone_lift":round(mid,5),
+            "saturation_gain":round(sat_gain,5),"sharpness":1.0,
+            "subject_luma_p10_p50_p90":[round(float(v),5) for v in (p10,p50,p90)],
+            "subject_chromatic_saturation_p75":round(sat75,5)}
+    meta={"white_balance_method":wb_status,"neutral_sample_pixels":count,
+          "white_balance_rgb_gains":[round(float(v),5) for v in gains]}
+    return graded,meta,params
+
+
+def add_layered_shadow(background, alpha, xy, strength, offset_fraction=(.012,.015)):
+    """Two deterministic layers: directional silhouette and narrow contact.
+    Does not reconstruct unseen dish feet or infer lighting from a single photo.
+    """
+    w,h=background.size
+    x,y=xy
+    fw,fh=alpha.size
+    dx,dy=offset_fraction
+    if not all(math.isfinite(v) and abs(v)<=.05 for v in (dx,dy)):
+        raise ValueError("shadow_offset_fraction must be within +/-0.05")
+    directional=Image.new("L",(w,h),0)
+    directional.paste(alpha,(x+round(w*dx),y+round(h*dy)))
+    directional=directional.filter(ImageFilter.GaussianBlur(max(2,round(w*.018))))
+    directional=directional.point(lambda p:round(p*strength*.85))
+    # Narrow contact estimate under the bottom of the visible dish.
+    contact=Image.new("L",(w,h),0)
+    bottom=y+fh
+    half_w=fw*.20
+    cx=x+fw*.5
+    ImageDraw.Draw(contact).ellipse((round(cx-half_w),round(bottom-fh*.07),
+                                     round(cx+half_w),round(bottom+fh*.008)),fill=255)
+    contact=contact.filter(ImageFilter.GaussianBlur(max(1,round(w*.004))))
+    contact=contact.point(lambda p:round(p*strength*.85))
+    out=background.convert("RGBA")
+    for layer in (directional,contact):
+        stamp=Image.new("RGBA",(w,h),(51,49,46,0))
+        stamp.putalpha(layer)
+        out=Image.alpha_composite(out,stamp)
+    return out.convert("RGB")
+
+
 def render(config):
     config=Path(config).resolve()
     data=json.loads(config.read_text(encoding="utf-8"))
@@ -299,7 +394,7 @@ def render(config):
     canvas=list(map(int,data.get("canvas",[1200,1600])))
     cw,ch=canvas
     if cw*4!=ch*3: raise ValueError("封面比例必须是 3:4")
-    fraction=float(data.get("subject_width_fraction",.90))
+    fraction=float(data.get("subject_width_fraction",.92))
     if not .65<=fraction<=.94: raise ValueError("主体宽度比例不合理")
     center=pair(data.get("subject_center_on_canvas",[.5,.5]),"subject_center_on_canvas")
     factor=min(cw*fraction/(right-left), ch*.92/(bottom-top))
@@ -308,29 +403,37 @@ def render(config):
     y=round(ch*center[1]-size[1]/2)
     if x<0 or y<0 or x+size[0]>cw or y+size[1]>ch:
         raise ValueError("主体超出画布，请校正中心/大小，不进行缺失补画")
-    color={**DEFAULT_COLORS,**data.get("color",{})}
-    if any(k not in LIMITS for k in color): raise ValueError("不支持的调色参数")
-    for k,v in color.items():
-        lo,hi=LIMITS[k]
-        if not lo<=float(v)<=hi: raise ValueError(f"{k} 超出保真范围")
-    graded,wb_meta=grade_original(original,mask,color,data.get("white_balance","auto"))
+    color_mode=data.get("color_mode","manual" if data.get("color") else "adaptive")
+    if color_mode=="adaptive":
+        if data.get("color"):
+            raise ValueError("adaptive mode does not accept manual color overrides")
+        graded,wb_meta,color=grade_adaptive(original,mask,data.get("white_balance","auto"))
+    elif color_mode=="manual":
+        color={**DEFAULT_COLORS,**data.get("color",{})}
+        if any(k not in LIMITS for k in color): raise ValueError("不支持的调色参数")
+        for k,v in color.items():
+            lo,hi=LIMITS[k]
+            if not lo<=float(v)<=hi: raise ValueError(f"{k} 超出保真范围")
+        graded,wb_meta=grade_original(original,mask,color,data.get("white_balance","auto"))
+    else:
+        raise ValueError("color_mode must be adaptive or manual")
     fg=graded.crop(bbox)
     fg=fg.convert("RGBA")
     fg.putalpha(mask.crop(bbox))
     fg=fg.resize(size,Image.Resampling.LANCZOS)
     output,bg_meta=make_background((cw,ch),data.get("background"),config.parent)
-    # Flat alpha shadow only: not proof of physical tabletop contact.
-    shadow_strength=float(data.get("contact_shadow",.10))
+    shadow_strength=float(data.get("contact_shadow",.14))
     if not 0 <= shadow_strength <= .20:
         raise ValueError("contact_shadow 超出保真范围")
+    shadow_offset=tuple(map(float,data.get("shadow_offset_fraction",[.012,.015])))
+    if len(shadow_offset)!=2 or not all(math.isfinite(v) and abs(v)<=.05 for v in shadow_offset):
+        raise ValueError("shadow_offset_fraction must contain two values within +/-0.05")
     if shadow_strength:
-        shadow=Image.new("RGBA",(cw,ch),(0,0,0,0))
-        shadow_stamp=Image.new("RGBA",size,(51,49,46,0))
-        alpha=fg.getchannel("A").point(lambda p:round(p*shadow_strength))
-        shadow_stamp.putalpha(alpha)
-        shadow.paste(shadow_stamp,(min(cw-size[0],x+round(cw*.004)),min(ch-size[1],y+max(1,round(ch*.012)))))
-        shadow=shadow.filter(ImageFilter.GaussianBlur(max(2,round(cw*.013))))
-        output=Image.alpha_composite(output.convert("RGBA"),shadow).convert("RGB")
+        if data.get("shadow_style")=="grounded_v6":
+            from cover_v6 import grounded_shadow
+            output=grounded_shadow(output,fg.getchannel("A"),(x,y),shadow_strength,shadow_offset)
+        else:
+            output=add_layered_shadow(output,fg.getchannel("A"),(x,y),shadow_strength,shadow_offset)
     output.paste(fg,(x,y),fg.getchannel("A"))
     out=resolve(config.parent,data.get("output","output/封面图.png"))
     out.parent.mkdir(parents=True,exist_ok=True)
@@ -375,7 +478,7 @@ def render(config):
         "subject_bbox_margin_px":margin_px,
         "subject_bbox_margin_fraction":margin_fraction,
         "subject_geometry_check":"bbox margin only; not proof of intact 360-degree rim",
-        "background":bg_meta,"color":color,
+        "background":bg_meta,"color":color,"color_mode":color_mode,
         "grade_stage":"original_before_crop","white_balance":wb_meta,
         "image_sha256":digest(out),
         "graded_source":{"file":grade_path.name,"sha256":digest(grade_path)},
@@ -383,11 +486,12 @@ def render(config):
         "final_mask":{"file":final_mask_path.name,"sha256":digest(final_mask_path)},
         "center_px":center_px,"center_target_px":center_target_px,
         "center_error_px":[center_px[0]-center_target_px[0],center_px[1]-center_target_px[1]],
-        "contact_shadow":shadow_strength,
+        "contact_shadow":shadow_strength,"shadow_offset_fraction":list(shadow_offset),
+        "shadow_model":data.get("shadow_style","directional_silhouette_plus_estimated_contact"),
         "scene_grounding_verified":False,
         "lighting_color_consistency_verified":False,
-        "scene_compositing_limit":"2D silhouette shadow cannot create real tabletop contact for a handheld plate.",
-        "note":"本脚本仅为原片二维抠图。手托盘转为落桌场景时，必须额外目视检查浮空感、色温差和投影；无法可信落桌时不交付；仅在用户明确许可本次使用 AI 时可尝试 hybrid_natural_cover，仍须符合 V4.0 证据和验收要求。"}
+        "scene_compositing_limit":"2D layered shadow is an approximation, not proof of actual tabletop contact.",
+        "note":"本脚本仅为原片二维抠图。手托盘转为落桌场景时，必须额外目视检查浮空感、色温差和投影；无法可信落桌时不交付；仅在用户明确许可本次使用 AI 时可尝试 hybrid_natural_cover，仍须符合现行证据和验收要求。"}
     # Diagnostic overlay is generated from the unmodified original and excluded from final cover.
     preview=original.copy()
     d=ImageDraw.Draw(preview)

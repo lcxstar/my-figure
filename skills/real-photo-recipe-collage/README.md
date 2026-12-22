@@ -1,4 +1,4 @@
-# Real Photo Recipe Skill v4.1
+# Real Photo Recipe Skill v5.0
 
 可复用的 6 张原片菜谱步骤图 Skill：保留食材、锅、盘、摆放和原始照片结构，**不使用生成式 AI 重画食物**。输出 3:4 竖版、2 列 × 3 行步骤拼图，统一绿圈编号和底部奶白标签。
 
@@ -77,19 +77,17 @@ python recipe_collage.py --config my_dish/config.json --output my_dish/六联图
 默认5–7步、每步约20–45字，尽量每步一句，语言稍口语化；完整保留真实顺序、关键火候、时间和食材比例，不推测未明确的调味料和用量。每一步不加四字小标题，**不输出技巧、心得、总结、制作感受及任何额外段落**。真实工序需要更多或更少步骤时不强行凑数；图片六联图与菜谱文字的步骤数量不必完全相同，除非用户要求一一对应。详细触发、修订和证据规范见 [references/recipe-writing.md](references/recipe-writing.md)。此子功能是写作指令，无须安装新 Python 依赖，不影响已有两个图像功能。
 
 
-## V4.1 制作封面图（V4.0 程序）
+## V6.0 制作封面图
 
-默认使用原始照片像素，不使用生成式 AI；先在原尺寸进行调色，再按真实主体蒙版等比例合成。默认 1200×1600 PNG、主体目标宽度 92%、左右安全边距 3%–6%、无文字。优先真实浅灰米色植物纹桌布，程序布纹仅作为候选。
+默认使用原图像素，不使用生成式 AI。V6 入口 `cover_v6.py` 使用 MobileSAM 分割、原片边缘修正、V5 自适应调色、真实织物和估计接触阴影。模型仅输出蒙版。CPU 可运行，模型权重和真实背景素材存放于授权 Drive，不纳入公开仓库。
 
-复制 `examples/cover.config.template.json` 为本地配置并填写原图、蒙版、背景和输出路径。执行：
+复制 `examples/cover.v6.config.template.json`，填写实际原图路径与 SHA256、模型目录、已许可背景文件、输出路径；可提供每张照片独立的归一化检测框 `[xmin,ymin,xmax,ymax]`，不能直接套用其他照片的框。自动定位不可靠时执行者提供该框。模型目录包含上游 MobileSAM 代码和 `mobile_sam.pt`，需 PyTorch、torchvision、timm 及原有依赖。离线依赖和素材须校验哈希。
 
 ```bash
-python cover_photo.py --config config.json
+python cover_v6.py --config config.json
 python cover_qa.py --image cover.png --source original.jpg --subject-mask cover_final_mask.png --grade-report cover_QA.json --init-review
 # 实际目视检查后填写 review 文件，再执行：
 python cover_qa.py --image cover.png --source original.jpg --subject-mask cover_final_mask.png --grade-report cover_QA.json --review cover_review_template.json --strict
 ```
 
-先分析原图，再逐图选择调色参数；优先真实轮廓与自然光影，不靠强制饱和度或重绘提高食欲。V4.1 仅更新指令，自动算法仍为 V4.0。
-
-完整规则见 [现行封面规范](references/cover-color-qa-v4.0.md)。只交付通过验收的终稿；六联图及菜谱文字流程不变。个人素材、蒙版及结果留在本地。
+默认 1200×1600、无文字、原片保真。视觉验收前结果仅为候选。V5 `cover_photo.py` 仍保留为兼容底层渲染器；六联图和菜谱文字流程不变。
