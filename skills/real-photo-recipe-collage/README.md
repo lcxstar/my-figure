@@ -1,4 +1,4 @@
-# Real Photo Recipe Skill v4.1
+# Real Photo Recipe Skill v5.0
 
 可复用的 6 张原片菜谱步骤图 Skill：保留食材、锅、盘、摆放和原始照片结构，**不使用生成式 AI 重画食物**。输出 3:4 竖版、2 列 × 3 行步骤拼图，统一绿圈编号和底部奶白标签。
 
@@ -77,7 +77,7 @@ python recipe_collage.py --config my_dish/config.json --output my_dish/六联图
 默认5–7步、每步约20–45字，尽量每步一句，语言稍口语化；完整保留真实顺序、关键火候、时间和食材比例，不推测未明确的调味料和用量。每一步不加四字小标题，**不输出技巧、心得、总结、制作感受及任何额外段落**。真实工序需要更多或更少步骤时不强行凑数；图片六联图与菜谱文字的步骤数量不必完全相同，除非用户要求一一对应。详细触发、修订和证据规范见 [references/recipe-writing.md](references/recipe-writing.md)。此子功能是写作指令，无须安装新 Python 依赖，不影响已有两个图像功能。
 
 
-## V4.1 制作封面图（V4.0 程序）
+## V5.0 制作封面图
 
 默认使用原始照片像素，不使用生成式 AI；先在原尺寸进行调色，再按真实主体蒙版等比例合成。默认 1200×1600 PNG、主体目标宽度 92%、左右安全边距 3%–6%、无文字。优先真实浅灰米色植物纹桌布，程序布纹仅作为候选。
 
@@ -90,6 +90,6 @@ python cover_qa.py --image cover.png --source original.jpg --subject-mask cover_
 python cover_qa.py --image cover.png --source original.jpg --subject-mask cover_final_mask.png --grade-report cover_QA.json --review cover_review_template.json --strict
 ```
 
-先分析原图，再逐图选择调色参数；优先真实轮廓与自然光影，不靠强制饱和度或重绘提高食欲。V4.1 仅更新指令，自动算法仍为 V4.0。
+默认 color_mode=adaptive，基于主体亮度分位数和饱和度自动选择保守增强，保护高光；manual 模式兼容旧配置。双层阴影提供方向性投影和近似接触暗部，仍需目视验收；低调色变化只作为提示。
 
 完整规则见 [现行封面规范](references/cover-color-qa-v4.0.md)。只交付通过验收的终稿；六联图及菜谱文字流程不变。个人素材、蒙版及结果留在本地。

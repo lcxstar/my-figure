@@ -16,7 +16,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 import numpy as np
 
-VERSION = "4.0-cover-color-final-gate"
+VERSION = "5.0-cover-adaptive-final-gate"
 VISUAL_CHECKS = (
     "plate_rim_complete",
     "food_structure_preserved",
@@ -43,7 +43,7 @@ def review_template(image_sha, source_sha):
     return {
         "image_sha256": image_sha,
         "source_image_sha256": source_sha,
-        "reviewer_note": "请逐项目视核对，只有确认后才把对应 false 改成 true；不能批量假设通过",
+        "reviewer_note": "逐项核对；低变化时 visible_natural_color_improvement 可表示原图已自然、无需增强，但必须写明实际观察。不能批量假设通过。",
         "checks": {key: False for key in VISUAL_CHECKS},
         "observations": {key: "" for key in VISUAL_CHECKS},
     }
@@ -53,7 +53,7 @@ def verify_grade(report_path, image_path, source_path, mask_path):
     """Measure aligned original and graded subject pixels; never count a replaced background."""
     report_path=Path(report_path)
     report=json.loads(report_path.read_text(encoding="utf-8"))
-    if report.get("grade_stage")!="original_before_crop" or not report.get("version","").startswith("4.0"):
+    if report.get("grade_stage")!="original_before_crop" or not report.get("version","").startswith(("4.0","5.0")):
         raise ValueError("GRADE_STAGE_INVALID")
     if report.get("source_sha256")!=sha256(source_path) or report.get("image_sha256")!=sha256(image_path):
         raise ValueError("GRADE_REPORT_HASH_MISMATCH")
@@ -78,14 +78,21 @@ def verify_grade(report_path, image_path, source_path, mask_path):
     changed=float((np.abs(b-a).max(axis=1)>=3).mean())
     clip_a=float((a.max(axis=1)>=254).mean())
     clip_b=float((b.max(axis=1)>=254).mean())
+    black_a=float((a.max(axis=1)<=2).mean())
+    black_b=float((b.max(axis=1)<=2).mean())
+    modern=report.get("version","").startswith("5.0")
     # Conservative initial thresholds, not a measure of aesthetics.
     # Existing naturally bright photos may be adjusted more gently, but may not bypass visual review.
     issues=[]
     if delta<2 or changed<.15:
-        issues.append("COLOR_CORRECTION_LOW_EFFECT")
+        issues.append("COLOR_CORRECTION_LOW_EFFECT_ADVISORY" if modern else "COLOR_CORRECTION_LOW_EFFECT")
     if clip_b-clip_a>.06:
         issues.append("COLOR_HIGHLIGHT_CLIPPING_INCREASE")
-    return {"mean_abs_rgb_delta":round(delta,4),"changed_subject_fraction":round(changed,4),
+    if black_b-black_a>.04:
+        issues.append("COLOR_SHADOW_CLIPPING_INCREASE")
+    return {"mean_abs_rgb_delta":round(delta,4),
+            "shadow_fraction_before":round(black_a,4),"shadow_fraction_after":round(black_b,4),
+            "color_mode":report.get("color_mode","legacy_manual"),"changed_subject_fraction":round(changed,4),
             "highlight_fraction_before":round(clip_a,4),"highlight_fraction_after":round(clip_b,4),
             "subject_pixels":int(mask.sum()),"white_balance":report.get("white_balance"),
             "report_sha256":sha256(report_path)},issues
@@ -192,6 +199,7 @@ def inspect(image_path, source_path, mask_path=None, review_path=None, grade_rep
         "COLOR_CORRECTION_EVIDENCE_MISSING",
         "COLOR_CORRECTION_LOW_EFFECT",
         "COLOR_HIGHLIGHT_CLIPPING_INCREASE",
+        "COLOR_SHADOW_CLIPPING_INCREASE",
     )):
         status = "review_required"
     else:

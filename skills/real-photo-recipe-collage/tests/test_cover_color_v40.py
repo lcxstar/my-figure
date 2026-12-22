@@ -41,7 +41,7 @@ class CoverColorV40(unittest.TestCase):
             self.assertEqual(cover_qa.inspect(out,src,mask,review,proof)["status"],"review_required")
             (root/"cover_graded_source.png").write_bytes(b"tamper")
             self.assertEqual(cover_qa.inspect(out,src,mask,review,proof)["status"],"fail")
-    def test_neutral_grade_does_not_pass(self):
+    def test_neutral_grade_still_requires_review(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             src=root/"source.png"
@@ -53,7 +53,8 @@ class CoverColorV40(unittest.TestCase):
               "color":{"brightness":1,"contrast":1,"saturation":1,"sharpness":1,"shadow_lift":0}}))
             out,_=cover_photo.render(cp)
             result=cover_qa.inspect(out,src,root/"cover_final_mask.png",grade_report=root/"cover_QA.json")
-            self.assertIn("COLOR_CORRECTION_LOW_EFFECT",result["warnings"])
+            self.assertIn("COLOR_CORRECTION_LOW_EFFECT_ADVISORY",result["warnings"])
+            self.assertEqual(result["status"],"review_required")
 
 if __name__=="__main__":
     unittest.main()
